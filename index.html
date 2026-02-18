@@ -17,20 +17,30 @@
       color: #eee;
     }
 
-    h1 { margin-bottom: 10px; font-size: 1.8rem; letter-spacing: 4px; color: #4ecca3; }
+    h1 {
+      margin-bottom: 10px;
+      font-size: 1.8rem;
+      letter-spacing: 4px;
+      color: #39d353;
+      text-shadow: 0 0 16px rgba(57, 211, 83, 0.5);
+    }
 
-    #score { margin-bottom: 12px; font-size: 1rem; color: #aaa; }
+    #score {
+      margin-bottom: 12px;
+      font-size: 1rem;
+      color: #aaa;
+    }
 
     canvas {
-      border: 2px solid #4ecca3;
+      border: 2px solid #39d353;
       border-radius: 4px;
-      background: #0f0f23;
+      box-shadow: 0 0 24px rgba(57, 211, 83, 0.2);
     }
 
     #message {
       margin-top: 14px;
       font-size: 0.9rem;
-      color: #888;
+      color: #666;
     }
   </style>
 </head>
@@ -38,31 +48,47 @@
   <h1>SNAKE</h1>
   <div id="score">Score: 0</div>
   <canvas id="canvas" width="400" height="400"></canvas>
-  <div id="message">Press any arrow key to start</div>
+  <div id="message">Press any arrow key to start &nbsp;|&nbsp; R to restart</div>
 
   <script>
-    const canvas = document.getElementById('canvas');
-    const ctx = canvas.getContext('2d');
+    const canvas  = document.getElementById('canvas');
+    const ctx     = canvas.getContext('2d');
     const scoreEl = document.getElementById('score');
-    const messageEl = document.getElementById('message');
+    const msgEl   = document.getElementById('message');
 
-    const GRID = 20;          // cell size in px
-    const COLS = canvas.width / GRID;   // 20
+    const GRID = 20;
+    const COLS = canvas.width  / GRID;  // 20
     const ROWS = canvas.height / GRID;  // 20
 
-    let snake, dir, nextDir, food, score, running, interval;
+    // ── State ─────────────────────────────────────────────────────────────────
+    let snake, dir, nextDir, food, score, running;
+    let gameLoop, animFrame;
+    let particles = [], popups = [];
+    let headFlash  = 0;   // frames remaining for white head flash
+    let tongueOut  = false;
+    let tickCount  = 0;
+    let foodPulse  = 0;   // drives the pulsing glow on food
 
+    // ── Init ──────────────────────────────────────────────────────────────────
     function init() {
-      snake = [{ x: 10, y: 10 }];
-      dir = { x: 0, y: 0 };
-      nextDir = { x: 0, y: 0 };
-      score = 0;
-      running = false;
+      snake      = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
+      dir        = { x: 0, y: 0 };
+      nextDir    = { x: 0, y: 0 };
+      score      = 0;
+      running    = false;
+      tickCount  = 0;
+      particles  = [];
+      popups     = [];
+      headFlash  = 0;
+      tongueOut  = false;
+
       scoreEl.textContent = 'Score: 0';
-      messageEl.textContent = 'Press any arrow key to start';
+      msgEl.textContent   = 'Press any arrow key to start \u00a0|\u00a0 R to restart';
+
       placeFood();
-      clearInterval(interval);
-      draw();
+      clearInterval(gameLoop);
+      cancelAnimationFrame(animFrame);
+      renderLoop();
     }
 
     function placeFood() {
@@ -77,72 +103,337 @@
     function start() {
       if (running) return;
       running = true;
-      messageEl.textContent = '';
-      interval = setInterval(tick, 120);
+      msgEl.textContent = '';
+      gameLoop = setInterval(tick, 120);
     }
 
+    // ── Game tick (120 ms) ────────────────────────────────────────────────────
     function tick() {
-      dir = nextDir;
+      dir = { ...nextDir };
       if (dir.x === 0 && dir.y === 0) return;
+
+      tickCount++;
+      tongueOut = tickCount % 6 < 3;
 
       const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
 
       // Wall collision
-      if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) {
-        return gameOver();
-      }
+      if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) return gameOver();
 
       // Self collision
-      if (snake.some(s => s.x === head.x && s.y === head.y)) {
-        return gameOver();
-      }
+      if (snake.some(s => s.x === head.x && s.y === head.y)) return gameOver();
 
       snake.unshift(head);
 
       if (head.x === food.x && head.y === food.y) {
         score++;
         scoreEl.textContent = 'Score: ' + score;
+        // Eat effects
+        spawnParticles(food.x * GRID + GRID / 2, food.y * GRID + GRID / 2);
+        spawnPopup   (food.x * GRID + GRID / 2, food.y * GRID - 4);
+        headFlash = 6;
         placeFood();
       } else {
         snake.pop();
       }
-
-      draw();
     }
 
     function gameOver() {
-      clearInterval(interval);
+      clearInterval(gameLoop);
       running = false;
-      messageEl.textContent = 'Game over! Press R to restart';
-      draw();
+      msgEl.textContent = 'Game over! \u00a0 Press R to restart';
     }
 
-    function draw() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // ── Particles ─────────────────────────────────────────────────────────────
+    function spawnParticles(cx, cy) {
+      const colors = ['#ffd32a', '#ff9f43', '#ff4757', '#ffffff', '#39d353'];
+      for (let i = 0; i < 14; i++) {
+        const angle = (Math.PI * 2 / 14) * i + (Math.random() - 0.5) * 0.4;
+        const speed = 1.8 + Math.random() * 2.8;
+        particles.push({
+          x: cx, y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          alpha : 1,
+          radius: 2 + Math.random() * 3,
+          color : colors[Math.floor(Math.random() * colors.length)]
+        });
+      }
+    }
 
-      // Draw food
-      ctx.fillStyle = '#e94560';
-      ctx.beginPath();
-      ctx.arc(
-        food.x * GRID + GRID / 2,
-        food.y * GRID + GRID / 2,
-        GRID / 2 - 2, 0, Math.PI * 2
-      );
-      ctx.fill();
+    function updateParticles() {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x  += p.vx;
+        p.y  += p.vy;
+        p.vx *= 0.90;
+        p.vy *= 0.90;
+        p.alpha -= 0.028;
+        if (p.alpha <= 0) particles.splice(i, 1);
+      }
+    }
 
-      // Draw snake
-      snake.forEach((seg, i) => {
-        ctx.fillStyle = i === 0 ? '#4ecca3' : '#2a9d8f';
-        ctx.fillRect(seg.x * GRID + 1, seg.y * GRID + 1, GRID - 2, GRID - 2);
+    function drawParticles() {
+      particles.forEach(p => {
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle   = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       });
     }
 
+    // ── Score popups ──────────────────────────────────────────────────────────
+    function spawnPopup(x, y) {
+      popups.push({ x, y, alpha: 1, vy: -1.4 });
+    }
+
+    function updatePopups() {
+      for (let i = popups.length - 1; i >= 0; i--) {
+        const p = popups[i];
+        p.y    += p.vy;
+        p.alpha -= 0.022;
+        if (p.alpha <= 0) popups.splice(i, 1);
+      }
+    }
+
+    function drawPopups() {
+      popups.forEach(p => {
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle   = '#ffffff';
+        ctx.font        = 'bold 13px monospace';
+        ctx.textAlign   = 'center';
+        ctx.shadowColor = '#ffd32a';
+        ctx.shadowBlur  = 6;
+        ctx.fillText('+1', p.x, p.y);
+        ctx.restore();
+      });
+    }
+
+    // ── Draw Food (apple) ─────────────────────────────────────────────────────
+    function drawFood() {
+      const cx = food.x * GRID + GRID / 2;
+      const cy = food.y * GRID + GRID / 2;
+      const r  = GRID / 2 - 2;
+
+      // Pulsing outer glow
+      const glowR = r + 4 + Math.sin(foodPulse) * 3;
+      const glow  = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, glowR);
+      glow.addColorStop(0, 'rgba(255,71,87,0.45)');
+      glow.addColorStop(1, 'rgba(255,71,87,0)');
+      ctx.beginPath();
+      ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+      ctx.fillStyle = glow;
+      ctx.fill();
+
+      // Apple body
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff4757';
+      ctx.fill();
+
+      // Darker side shadow
+      const shadow = ctx.createRadialGradient(cx + 2, cy + 2, 1, cx, cy, r);
+      shadow.addColorStop(0, 'rgba(0,0,0,0)');
+      shadow.addColorStop(1, 'rgba(0,0,0,0.28)');
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = shadow;
+      ctx.fill();
+
+      // Shine highlight
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(cx - r * 0.28, cy - r * 0.28, r * 0.22, r * 0.13, -Math.PI / 4, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,210,210,0.75)';
+      ctx.fill();
+      ctx.restore();
+
+      // Stem
+      ctx.strokeStyle = '#5c4033';
+      ctx.lineWidth   = 2;
+      ctx.lineCap     = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r + 1);
+      ctx.lineTo(cx + 2, cy - r - 5);
+      ctx.stroke();
+
+      // Leaf
+      ctx.fillStyle = '#2ed573';
+      ctx.beginPath();
+      ctx.moveTo(cx + 2, cy - r - 3);
+      ctx.bezierCurveTo(cx + 8, cy - r - 9, cx + 12, cy - r - 1, cx + 4, cy - r - 1);
+      ctx.fill();
+    }
+
+    // ── Draw Snake ────────────────────────────────────────────────────────────
+    function drawSnake() {
+      const len = snake.length;
+
+      // Draw from tail → head so head is always on top
+      for (let i = len - 1; i >= 0; i--) {
+        const seg    = snake[i];
+        const isHead = i === 0;
+        const t      = i / Math.max(len - 1, 1); // 0 = head, 1 = tail
+
+        // Interpolate colour: bright green (#39d353) → dark green (#1a4d20)
+        const rC = Math.round(57  + (26  - 57)  * t);
+        const gC = Math.round(211 + (77  - 211) * t);
+        const bC = Math.round(83  + (32  - 83)  * t);
+        let fillColor = `rgb(${rC},${gC},${bC})`;
+
+        // White flash on eat
+        if (isHead && headFlash > 0) {
+          const f = headFlash / 6;
+          fillColor = `rgb(${Math.round(rC + (255 - rC) * f)},${Math.round(gC + (255 - gC) * f)},${Math.round(bC + (255 - bC) * f)})`;
+        }
+
+        const x  = seg.x * GRID + 1;
+        const y  = seg.y * GRID + 1;
+        const w  = GRID - 2;
+        const h  = GRID - 2;
+        const br = isHead ? 7 : i === len - 1 ? 5 : 3;
+
+        // Segment body
+        ctx.fillStyle = fillColor;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, br);
+        ctx.fill();
+
+        // Scale dot pattern on body
+        if (!isHead && i % 2 === 0 && i !== len - 1) {
+          ctx.fillStyle = 'rgba(0,0,0,0.15)';
+          ctx.beginPath();
+          ctx.ellipse(x + w / 2, y + h / 2, w * 0.3, h * 0.22, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Light edge highlight on each segment
+        ctx.strokeStyle = `rgba(255,255,255,0.08)`;
+        ctx.lineWidth   = 1;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, br);
+        ctx.stroke();
+      }
+
+      // Draw head details on top
+      const d = (dir.x === 0 && dir.y === 0) ? { x: 1, y: 0 } : dir;
+      drawHeadDetails(snake[0], d);
+
+      if (headFlash > 0) headFlash--;
+    }
+
+    function drawHeadDetails(seg, d) {
+      const cx = seg.x * GRID + GRID / 2;
+      const cy = seg.y * GRID + GRID / 2;
+
+      // Eye offsets perpendicular to direction
+      const perp = { x: -d.y, y: d.x };
+      const eye1 = { x: cx + d.x * 3 + perp.x * 4, y: cy + d.y * 3 + perp.y * 4 };
+      const eye2 = { x: cx + d.x * 3 - perp.x * 4, y: cy + d.y * 3 - perp.y * 4 };
+
+      [eye1, eye2].forEach(e => {
+        // White sclera
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+        // Pupil (shifts slightly in direction of travel)
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.arc(e.x + d.x * 1.2, e.y + d.y * 1.2, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        // Glint
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.beginPath();
+        ctx.arc(e.x + d.x * 1.2 - 0.8, e.y + d.y * 1.2 - 0.8, 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Tongue
+      if (tongueOut && running) {
+        const base = {
+          x: cx + d.x * (GRID / 2 - 1),
+          y: cy + d.y * (GRID / 2 - 1)
+        };
+        const tip = {
+          x: base.x + d.x * 7,
+          y: base.y + d.y * 7
+        };
+        const fork = { x: -d.y * 3, y: d.x * 3 };
+
+        ctx.strokeStyle = '#e94560';
+        ctx.lineWidth   = 1.5;
+        ctx.lineCap     = 'round';
+
+        // Main tongue shaft
+        ctx.beginPath();
+        ctx.moveTo(base.x, base.y);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.stroke();
+
+        // Fork left
+        ctx.beginPath();
+        ctx.moveTo(tip.x, tip.y);
+        ctx.lineTo(tip.x + d.x * 4 + fork.x, tip.y + d.y * 4 + fork.y);
+        ctx.stroke();
+
+        // Fork right
+        ctx.beginPath();
+        ctx.moveTo(tip.x, tip.y);
+        ctx.lineTo(tip.x + d.x * 4 - fork.x, tip.y + d.y * 4 - fork.y);
+        ctx.stroke();
+      }
+    }
+
+    // ── Draw grid ─────────────────────────────────────────────────────────────
+    function drawGrid() {
+      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+      ctx.lineWidth   = 0.5;
+      for (let x = 0; x <= canvas.width; x += GRID) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= canvas.height; y += GRID) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+    }
+
+    // ── Render loop (runs at 60 fps for smooth animation) ─────────────────────
+    function renderLoop() {
+      foodPulse += 0.09;
+
+      updateParticles();
+      updatePopups();
+
+      // Clear
+      ctx.fillStyle = '#0d0d1a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawGrid();
+      drawFood();
+      drawSnake();
+      drawParticles();
+      drawPopups();
+
+      animFrame = requestAnimationFrame(renderLoop);
+    }
+
+    // ── Input ─────────────────────────────────────────────────────────────────
     document.addEventListener('keydown', e => {
       switch (e.key) {
-        case 'ArrowUp':    if (dir.y !== 1)  nextDir = { x: 0, y: -1 }; break;
-        case 'ArrowDown':  if (dir.y !== -1) nextDir = { x: 0, y:  1 }; break;
-        case 'ArrowLeft':  if (dir.x !== 1)  nextDir = { x: -1, y: 0 }; break;
-        case 'ArrowRight': if (dir.x !== -1) nextDir = { x:  1, y: 0 }; break;
+        case 'ArrowUp':    if (dir.y !== 1)  nextDir = { x:  0, y: -1 }; break;
+        case 'ArrowDown':  if (dir.y !== -1) nextDir = { x:  0, y:  1 }; break;
+        case 'ArrowLeft':  if (dir.x !== 1)  nextDir = { x: -1, y:  0 }; break;
+        case 'ArrowRight': if (dir.x !== -1) nextDir = { x:  1, y:  0 }; break;
         case 'r': case 'R': init(); return;
         default: return;
       }
