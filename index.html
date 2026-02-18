@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Snake Game</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #1a1a2e;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      font-family: monospace;
+      color: #eee;
+    }
+
+    h1 { margin-bottom: 10px; font-size: 1.8rem; letter-spacing: 4px; color: #4ecca3; }
+
+    #score { margin-bottom: 12px; font-size: 1rem; color: #aaa; }
+
+    canvas {
+      border: 2px solid #4ecca3;
+      border-radius: 4px;
+      background: #0f0f23;
+    }
+
+    #message {
+      margin-top: 14px;
+      font-size: 0.9rem;
+      color: #888;
+    }
+  </style>
+</head>
+<body>
+  <h1>SNAKE</h1>
+  <div id="score">Score: 0</div>
+  <canvas id="canvas" width="400" height="400"></canvas>
+  <div id="message">Press any arrow key to start</div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const messageEl = document.getElementById('message');
+
+    const GRID = 20;          // cell size in px
+    const COLS = canvas.width / GRID;   // 20
+    const ROWS = canvas.height / GRID;  // 20
+
+    let snake, dir, nextDir, food, score, running, interval;
+
+    function init() {
+      snake = [{ x: 10, y: 10 }];
+      dir = { x: 0, y: 0 };
+      nextDir = { x: 0, y: 0 };
+      score = 0;
+      running = false;
+      scoreEl.textContent = 'Score: 0';
+      messageEl.textContent = 'Press any arrow key to start';
+      placeFood();
+      clearInterval(interval);
+      draw();
+    }
+
+    function placeFood() {
+      do {
+        food = {
+          x: Math.floor(Math.random() * COLS),
+          y: Math.floor(Math.random() * ROWS)
+        };
+      } while (snake.some(s => s.x === food.x && s.y === food.y));
+    }
+
+    function start() {
+      if (running) return;
+      running = true;
+      messageEl.textContent = '';
+      interval = setInterval(tick, 120);
+    }
+
+    function tick() {
+      dir = nextDir;
+      if (dir.x === 0 && dir.y === 0) return;
+
+      const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+      // Wall collision
+      if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) {
+        return gameOver();
+      }
+
+      // Self collision
+      if (snake.some(s => s.x === head.x && s.y === head.y)) {
+        return gameOver();
+      }
+
+      snake.unshift(head);
+
+      if (head.x === food.x && head.y === food.y) {
+        score++;
+        scoreEl.textContent = 'Score: ' + score;
+        placeFood();
+      } else {
+        snake.pop();
+      }
+
+      draw();
+    }
+
+    function gameOver() {
+      clearInterval(interval);
+      running = false;
+      messageEl.textContent = 'Game over! Press R to restart';
+      draw();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Draw food
+      ctx.fillStyle = '#e94560';
+      ctx.beginPath();
+      ctx.arc(
+        food.x * GRID + GRID / 2,
+        food.y * GRID + GRID / 2,
+        GRID / 2 - 2, 0, Math.PI * 2
+      );
+      ctx.fill();
+
+      // Draw snake
+      snake.forEach((seg, i) => {
+        ctx.fillStyle = i === 0 ? '#4ecca3' : '#2a9d8f';
+        ctx.fillRect(seg.x * GRID + 1, seg.y * GRID + 1, GRID - 2, GRID - 2);
+      });
+    }
+
+    document.addEventListener('keydown', e => {
+      switch (e.key) {
+        case 'ArrowUp':    if (dir.y !== 1)  nextDir = { x: 0, y: -1 }; break;
+        case 'ArrowDown':  if (dir.y !== -1) nextDir = { x: 0, y:  1 }; break;
+        case 'ArrowLeft':  if (dir.x !== 1)  nextDir = { x: -1, y: 0 }; break;
+        case 'ArrowRight': if (dir.x !== -1) nextDir = { x:  1, y: 0 }; break;
+        case 'r': case 'R': init(); return;
+        default: return;
+      }
+      e.preventDefault();
+      start();
+    });
+
+    init();
+  </script>
+</body>
+</html>
